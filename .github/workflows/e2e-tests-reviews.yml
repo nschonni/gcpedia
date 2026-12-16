@@ -8,28 +8,32 @@ on:
   pull_request:
 
 permissions:
-  contents: write
-  pull-requests: read
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: "${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.head_ref }}"
-  cancel-in-progress: true
+  group: "pages"
+  cancel-in-progress: false
 
 jobs:
   e2e_test_and_publish:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       # Checkout main branch
-      - uses: actions/checkout@v4
-        with:
-          repository: gctools-outilsgc/gcpedia
-          ref: ${{github.ref}}
+      - uses: actions/checkout@v7
 
-      # Set up GitHub Actions bot identity
-      - name: Set up GitHub Actions bot identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Set up Docker Compose
+        uses: docker/setup-compose-action@v2
+
+      - name: Setup Node.js environment
+        uses: actions/setup-node@v7
+        with:
+          cache: npm
+          cache-dependency-path: 'haibun/package-lock.json'
 
       # Build and run Docker container
       - name: Build gcpedia docker-compose
@@ -78,25 +82,20 @@ jobs:
         run: |
           rm -f haibun/failures.test.json
 
-      # Fetch and switch to gh-pages branch
-      - name: Fetch and switch to gh-pages branch
-        run: |
-          git fetch origin
-          git checkout gh-pages
-
       # Run publish
       - name: Run publish
         run: |
           cd haibun
           npm run publish
 
-      # Add and commit changes
-      - name: Add and commit changes
-        run: |
-          git add ./haibun/reviews
-          git commit -m "update e2e test reviews"
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          # Upload entire repository
+          path: './haibun/reviews'
+
 
       # Force push changes to gh-pages
-      - name: Force push changes to gh-pages
-        run: |
-          git push --force origin gh-pages
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
